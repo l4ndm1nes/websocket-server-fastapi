@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Test</title>
+    <style>
+        :root {
+            --bg: #0d1117;
+            --surface: #161b22;
+            --border: #30363d;
+            --text: #c9d1d9;
+            --muted: #8b949e;
+            --accent: #58a6ff;
+            --success: #3fb950;
+            --error: #f85149;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 2rem;
+        }
+        .container { max-width: 800px; margin: 0 auto; }
+        h1 { font-size: 1.5rem; margin-bottom: 1.5rem; color: var(--accent); }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+        }
+        .controls { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            background: var(--bg);
+            border-radius: 20px;
+            font-size: 0.875rem;
+        }
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--error);
+        }
+        .dot.on { background: var(--success); }
+        button {
+            padding: 0.5rem 1rem;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--surface);
+            color: var(--text);
+            cursor: pointer;
+            font-size: 0.875rem;
+        }
+        button:hover { background: var(--border); }
+        button.primary { background: var(--accent); border-color: var(--accent); color: #000; }
+        button.primary:hover { opacity: 0.9; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .input-row { display: flex; gap: 0.5rem; margin-top: 1rem; }
+        input {
+            flex: 1;
+            padding: 0.5rem;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            font-size: 0.875rem;
+        }
+        input:focus { outline: none; border-color: var(--accent); }
+        .messages {
+            height: 300px;
+            overflow-y: auto;
+            background: var(--bg);
+            border-radius: 6px;
+            padding: 0.5rem;
+            font-family: monospace;
+            font-size: 0.8rem;
+        }
+        .msg { padding: 0.25rem 0.5rem; border-radius: 4px; margin-bottom: 0.25rem; }
+        .msg.sys { color: var(--accent); }
+        .msg.in { color: var(--success); }
+        .msg.out { color: var(--muted); }
+        .msg.err { color: var(--error); }
+        .time { color: var(--muted); margin-right: 0.5rem; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>WebSocket Test Client</h1>
+        <div class="card">
+            <div class="controls">
+                <div class="status">
+                    <div class="dot" id="dot"></div>
+                    <span id="state">Disconnected</span>
+                </div>
+                <button class="primary" id="connectBtn" onclick="connect()">Connect</button>
+                <button id="disconnectBtn" onclick="disconnect()" disabled>Disconnect</button>
+                <button onclick="checkStatus()">Status</button>
+                <button onclick="clear()">Clear</button>
+            </div>
+            <div class="input-row">
+                <input type="text" id="input" placeholder="Message..." disabled>
+                <button id="sendBtn" onclick="send()" disabled>Send</button>
+            </div>
+        </div>
+        <div class="card">
+            <div class="messages" id="log"></div>
+        </div>
+    </div>
+    <script>
+        let ws = null;
+        const log = document.getElementById('log');
+        const dot = document.getElementById('dot');
+        const state = document.getElementById('state');
+        const input = document.getElementById('input');
+        const connectBtn = document.getElementById('connectBtn');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+        const sendBtn = document.getElementById('sendBtn');
+
+        function addMsg(text, type) {
+            const div = document.createElement('div');
+            div.className = 'msg ' + type;
+            const time = new Date().toLocaleTimeString();
+            div.innerHTML = `<span class="time">${time}</span>${text}`;
+            log.appendChild(div);
+            log.scrollTop = log.scrollHeight;
+        }
+
+        function setState(connected) {
+            dot.classList.toggle('on', connected);
+            state.textContent = connected ? 'Connected' : 'Disconnected';
+            connectBtn.disabled = connected;
+            disconnectBtn.disabled = !connected;
+            input.disabled = !connected;
+            sendBtn.disabled = !connected;
+        }
+
+        function connect() {
+            const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${proto}//${location.host}/ws`);
+            addMsg('Connecting...', 'sys');
+            ws.onopen = () => { setState(true); addMsg('Connected', 'sys'); };
+            ws.onmessage = (e) => addMsg(e.data, 'in');
+            ws.onclose = (e) => { setState(false); addMsg(`Closed: ${e.reason || e.code}`, 'err'); ws = null; };
+            ws.onerror = () => addMsg('Error', 'err');
+        }
+
+        function disconnect() { if (ws) ws.close(); }
+
+        function send() {
+            const msg = input.value.trim();
+            if (ws && msg) { ws.send(msg); addMsg(`> ${msg}`, 'out'); input.value = ''; }
+        }
+
+        function clear() { log.innerHTML = ''; }
+
+        async function checkStatus() {
+            try {
+                const r = await fetch('/status');
+                const d = await r.json();
+                addMsg(`Status: ${JSON.stringify(d)}`, 'sys');
+            } catch (e) { addMsg(`Error: ${e}`, 'err'); }
+        }
+
+        input.addEventListener('keypress', (e) => { if (e.key === 'Enter') send(); });
+    </script>
+</body>
+</html>
+
